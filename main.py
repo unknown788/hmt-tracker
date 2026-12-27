@@ -23,7 +23,7 @@ END_HOUR = int(os.environ.get("ACTIVE_END_HOUR", "24"))
 IST = timezone(timedelta(hours=5, minutes=30))
 
 LISTING_EVERY = 60  # seconds between checks of the pages that show many watches
-PRODUCT_GAP = 15    # seconds between single-product pages on hmtwatches.in
+PRODUCT_GAP = 12    # seconds between single-product pages on hmtwatches.in
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -35,16 +35,18 @@ IN = "https://www.hmtwatches.in/"
 STORE = "https://www.hmtwatches.store/collection/"
 # Any watch on the hmtwatches.in home page whose link contains one of these is watched too.
 HOME_KEYWORDS = ("kohinoor", "tareeq", "sangam-mgss-05-maroon")
-PRODUCTS = [
+# Checked once a minute; everything else in PRODUCTS takes turns.
+PRIORITY = [
+    "product-1098-hmt-kohinoor-quartz-b1-maroon",
+]
+PRODUCTS = PRIORITY + [
     "product-1171-hmt-kohinoor-quartz-b1-dark-blue-sunray",
     "product-1112-hmt-kohinoor-quartz-b1-pink-sunray",
     "product-1039-hmt-sangam-mgss-05-maroon",
-    "product-1098-hmt-kohinoor-quartz-b1-maroon",
     "product-1101-hmt-kohinoor-quartz-b1-dark-blue-matte",
     "product-1103-hmt-kohinoor-quartz-b1-grey",
     "product-1104-hmt-kohinoor-quartz-b1-yellow",
     "product-1108-hmt-kohinoor-quartz-b1-light-blue-sunray",
-    "product-1111-hmt-kohinoor-quartz-b1-green-hq",
     "product-1148-hmt-kohinoor-quartz-b1-silver",
     "product-1153-hmt-kohinoor-quartz-b1-black",
     "product-1218-hmt-kohinoor-automatic-white",
@@ -254,7 +256,7 @@ def check_collection(site, label, url):
 
 
 def run_in_site():
-    site, i, next_home, on_home = Site("hmtwatches.in"), 0, 0.0, {}
+    site, i, next_home, on_home, urgent = Site("hmtwatches.in"), 0, 0.0, {}, []
     while True:
         if not active():
             time.sleep(30)
@@ -262,9 +264,12 @@ def run_in_site():
         if time.time() >= next_home:
             next_home = time.time() + LISTING_EVERY
             on_home = check_home(site)
+            urgent = [s for s in PRIORITY if s not in on_home]
+        elif urgent:
+            check_product(site, urgent.pop(0))
         else:
             # rotate through the watches the home page didn't already cover
-            todo = [s for s in PRODUCTS if s not in on_home]
+            todo = [s for s in PRODUCTS if s not in on_home and s not in PRIORITY]
             if todo:
                 check_product(site, todo[i % len(todo)])
                 i += 1
