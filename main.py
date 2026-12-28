@@ -23,7 +23,7 @@ END_HOUR = int(os.environ.get("ACTIVE_END_HOUR", "24"))
 IST = timezone(timedelta(hours=5, minutes=30))
 
 LISTING_EVERY = 60  # seconds between checks of the pages that show many watches
-PRODUCT_GAP = 12    # seconds between single-product pages on hmtwatches.in
+PRODUCT_GAP = 8    # seconds between single-product pages on hmtwatches.in
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -38,10 +38,10 @@ HOME_KEYWORDS = ("kohinoor", "tareeq", "sangam-mgss-05-maroon")
 # Checked once a minute; everything else in PRODUCTS takes turns.
 PRIORITY = [
     "product-1098-hmt-kohinoor-quartz-b1-maroon",
+    "product-1112-hmt-kohinoor-quartz-b1-pink-sunray",
+    "product-1171-hmt-kohinoor-quartz-b1-dark-blue-sunray",
 ]
 PRODUCTS = PRIORITY + [
-    "product-1171-hmt-kohinoor-quartz-b1-dark-blue-sunray",
-    "product-1112-hmt-kohinoor-quartz-b1-pink-sunray",
     "product-1039-hmt-sangam-mgss-05-maroon",
     "product-1101-hmt-kohinoor-quartz-b1-dark-blue-matte",
     "product-1103-hmt-kohinoor-quartz-b1-grey",
@@ -85,6 +85,18 @@ def telegram(text):
     return False
 
 
+def most_wanted(name):
+    n = name.lower()
+    return "kohinoor" in n and "maroon" in n and "automatic" not in n
+
+
+def nag(name, url):
+    """Three more messages, 5 seconds apart, so the alert is hard to miss."""
+    for _ in range(3):
+        time.sleep(5)
+        telegram(f'🔔 <b>{html.escape(name)}</b> is in stock! <a href="{html.escape(url)}">Buy now</a>')
+
+
 def update(key, name, url, available):
     """Record a watch's stock and alert when it comes in. A failed alert is retried next check."""
     with lock:
@@ -96,6 +108,8 @@ def update(key, name, url, available):
         log.info("IN STOCK: %s", name)
         in_stock[key] = telegram(f"🚨 <b>IN STOCK!</b>\n\n<b>{html.escape(name)}</b>\n\n"
                                  f'🔗 <a href="{html.escape(url)}">Buy now</a>')
+        if in_stock[key] and most_wanted(name):
+            threading.Thread(target=nag, args=(name, url), daemon=True).start()
 
 
 # ---------------------------------------------------------------- reading pages
