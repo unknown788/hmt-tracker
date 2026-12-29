@@ -23,7 +23,7 @@ END_HOUR = int(os.environ.get("ACTIVE_END_HOUR", "24"))
 IST = timezone(timedelta(hours=5, minutes=30))
 
 LISTING_EVERY = 60  # seconds between checks of the pages that show many watches
-PRODUCT_GAP = 8    # seconds between single-product pages on hmtwatches.in
+PRODUCT_GAP = 7    # seconds between single-product pages on hmtwatches.in
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -38,10 +38,14 @@ HOME_KEYWORDS = ("kohinoor", "tareeq", "sangam-mgss-05-maroon")
 # Checked once a minute; everything else in PRODUCTS takes turns.
 PRIORITY = [
     "product-1098-hmt-kohinoor-quartz-b1-maroon",
+    "product-1268-hmt-kohinoor-quartz-b1-maroon-black-strap",
+    "product-1271",  # Maroon, leather strap (LBS)
     "product-1112-hmt-kohinoor-quartz-b1-pink-sunray",
     "product-1171-hmt-kohinoor-quartz-b1-dark-blue-sunray",
 ]
 PRODUCTS = PRIORITY + [
+    "product-1269-hmt-kohinoor-quartz-b1-light-blue-sunray-lbs-strap",
+    "product-1270",  # Yellow, leather strap (LBS)
     "product-1039-hmt-sangam-mgss-05-maroon",
     "product-1101-hmt-kohinoor-quartz-b1-dark-blue-matte",
     "product-1103-hmt-kohinoor-quartz-b1-grey",
@@ -112,6 +116,12 @@ def update(key, name, url, available):
             threading.Thread(target=nag, args=(name, url), daemon=True).start()
 
 
+def canonical(slug):
+    """Use our own spelling of a product link, matched by its number."""
+    number = slug.split("-")[1]
+    return next((p for p in PRODUCTS if p.split("-")[1] == number), slug)
+
+
 # ---------------------------------------------------------------- reading pages
 def parse_product(page):
     """hmtwatches.in product page -> (name, True / False / None if unclear)."""
@@ -128,18 +138,19 @@ def parse_home(page):
     found = {}
     buyable = set(re.findall(r"add_cart\((\d+)", page))  # Add to Cart buttons carry the watch's id
     for item in BeautifulSoup(page, "html.parser").find_all("div", class_="bc_p_item"):
-        link = item.find("a", href=re.compile(r"/product-\d+-"))
+        link = item.find("a", href=re.compile(r"/product-\d+"))
         if not link:
             continue
         slug = link["href"].rstrip("/").split("/")[-1]
-        if not any(k in slug for k in HOME_KEYWORDS):
-            continue
         img = item.find("img", alt=True)
         name = img["alt"].strip() if img else slug
+        label = slug + " " + name.lower().replace(" ", "-")
+        if not any(k in label for k in HOME_KEYWORDS):
+            continue
         cart = slug.split("-")[1] in buyable
         sold = item.find(class_="outofstock") is not None
         if cart != sold:
-            found[slug] = (name, cart)
+            found[canonical(slug)] = (name, cart)
     return found
 
 
