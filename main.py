@@ -22,7 +22,7 @@ START_HOUR = int(os.environ.get("ACTIVE_START_HOUR", "7"))
 END_HOUR = int(os.environ.get("ACTIVE_END_HOUR", "24"))
 IST = timezone(timedelta(hours=5, minutes=30))
 
-LISTING_EVERY = 60  # seconds between checks of the pages that show many watches
+LISTING_EVERY = 30  # seconds between checks of the pages that show many watches
 PRODUCT_GAP = 7    # seconds between single-product pages on hmtwatches.in
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -33,33 +33,23 @@ HEADERS = {
 
 IN = "https://www.hmtwatches.in/"
 STORE = "https://www.hmtwatches.store/collection/"
-# Any watch on the hmtwatches.in home page whose link contains one of these is watched too.
-HOME_KEYWORDS = ("kohinoor", "tareeq", "sangam-mgss-05-maroon")
-# Checked once a minute; everything else in PRODUCTS takes turns.
+# Only Kohinoor Quartz watches in these colours send alerts.
+COLOURS = ("pink", "dark blue", "navy")
 PRIORITY = [
-    "product-1098-hmt-kohinoor-quartz-b1-maroon",
-    "product-1268-hmt-kohinoor-quartz-b1-maroon-black-strap",
-    "product-1271",  # Maroon, leather strap (LBS)
     "product-1112-hmt-kohinoor-quartz-b1-pink-sunray",
     "product-1171-hmt-kohinoor-quartz-b1-dark-blue-sunray",
-]
-PRODUCTS = PRIORITY + [
-    "product-1269-hmt-kohinoor-quartz-b1-light-blue-sunray-lbs-strap",
-    "product-1270",  # Yellow, leather strap (LBS)
-    "product-1039-hmt-sangam-mgss-05-maroon",
     "product-1101-hmt-kohinoor-quartz-b1-dark-blue-matte",
-    "product-1103-hmt-kohinoor-quartz-b1-grey",
-    "product-1104-hmt-kohinoor-quartz-b1-yellow",
-    "product-1108-hmt-kohinoor-quartz-b1-light-blue-sunray",
-    "product-1148-hmt-kohinoor-quartz-b1-silver",
-    "product-1153-hmt-kohinoor-quartz-b1-black",
-    "product-1218-hmt-kohinoor-automatic-white",
-    "product-986-hmt-kohinoor-automatic-maroon",
-    "product-965-hmt-kohinoor-automatic-light-blue-sunray",
 ]
+PRODUCTS = PRIORITY + []
+
+
+def wanted(name):
+    n = " ".join(name.lower().replace("-", " ").split())
+    return "kohinoor" in n and "automatic" not in n and any(c in n for c in COLOURS)
+
+
 COLLECTIONS = {
     "Kohinoor": STORE + "c757ecc9-31e2-4cf7-bcb1-9b29f5c57c41/Kohinoor",
-    "Tareeq": STORE + "f63e8c1e-55a9-482e-ba85-da7279e9c969/Tareeq%20",
 }
 
 lock = threading.Lock()
@@ -91,7 +81,7 @@ def telegram(text):
 
 def most_wanted(name):
     n = name.lower()
-    return "kohinoor" in n and "maroon" in n and "automatic" not in n
+    return wanted(name) and "pink" in n
 
 
 def nag(name, url):
@@ -144,8 +134,7 @@ def parse_home(page):
         slug = link["href"].rstrip("/").split("/")[-1]
         img = item.find("img", alt=True)
         name = img["alt"].strip() if img else slug
-        label = slug + " " + name.lower().replace(" ", "-")
-        if not any(k in label for k in HOME_KEYWORDS):
+        if not wanted(name) and not wanted(slug):
             continue
         cart = slug.split("-")[1] in buyable
         sold = item.find(class_="outofstock") is not None
@@ -235,7 +224,7 @@ def check_home(site):
         return {}
     found = parse_home(page)
     if not found:
-        log.warning("Home page: none of our watches are listed")
+        log.info("Home page: none of our watches are listed")
     else:
         site.good()
     for slug, (name, available) in found.items():
@@ -269,6 +258,8 @@ def check_collection(site, label, url):
     site.good()
     if count and not names:
         names = [f"HMT {label}: {count} watch(es)"]
+    else:
+        names = [n for n in names if wanted(n)]
     prefix = f"store/{label}/"
     with lock:
         gone = [k for k in in_stock if k.startswith(prefix) and k[len(prefix):] not in names]
@@ -295,7 +286,7 @@ def run_in_site():
         else:
             # rotate through the watches the home page didn't already cover
             todo = [s for s in PRODUCTS if s not in on_home and s not in PRIORITY]
-            if todo:
+            if todo:  # empty while every watch is in PRIORITY
                 check_product(site, todo[i % len(todo)])
                 i += 1
         time.sleep(PRODUCT_GAP)
@@ -308,7 +299,7 @@ def run_store():
             for label, url in COLLECTIONS.items():
                 check_collection(site, label, url)
                 time.sleep(3)
-            time.sleep(LISTING_EVERY - 3 * len(COLLECTIONS))
+            time.sleep(60 - 3 * len(COLLECTIONS))
         else:
             time.sleep(30)
 
@@ -347,8 +338,8 @@ def main():
     while True:  # one "I'm running" message a day
         today = datetime.now(IST).date()
         if active() and greeted != today:
-            telegram(f"👋 HMT tracker is running. Watching {len(PRODUCTS)} watches on hmtwatches.in and the "
-                     f"{' and '.join(COLLECTIONS)} collections on hmtwatches.store until {END_HOUR % 24:02d}:00.")
+            telegram(f"👋 HMT tracker is running. Watching for the Kohinoor Quartz in Pink and Dark Blue "
+                     f"on both HMT sites until {END_HOUR % 24:02d}:00.")
             greeted = today
         time.sleep(30)
 
